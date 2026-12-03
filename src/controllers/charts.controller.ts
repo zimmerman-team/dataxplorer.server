@@ -35,6 +35,38 @@ import {getUserPlanData} from '../utils/planAccess';
 import {addOwnerNameToAssets, handleDeleteCache} from '../utils/redis';
 import {renderChartData} from '../utils/renderChart';
 
+/* A dataset's sample data, from dx.backend. The sample-data routes all return this. */
+async function fetchSampleData(datasetId: string) {
+  logger.info(
+    `route </chart/sample-data/{datasetId}> Fetching sample data for dataset ${datasetId}`,
+  );
+  return axios
+    .get(`${DX_BACKEND_URL}/sample-data/${datasetId}`)
+    .then(res => {
+      logger.info(
+        `route </chart/sample-data/{datasetId}> Sample data fetched for dataset ${datasetId}`,
+      );
+      return {
+        count: _.get(res, 'data.result.count', []),
+        sample: _.get(res, 'data.result.sample', []),
+        dataTypes: _.get(res, 'data.result.dataTypes', []),
+        filterOptionGroups: _.get(res, 'data.result.filterOptionGroups', []),
+        stats: _.get(res, 'data.result.stats', []),
+      };
+    })
+    .catch(e => {
+      logger.error(
+        `route </chart/sample-data/{datasetId}> Error fetching sample data for dataset ${datasetId}; ${
+          e.response?.data?.result ?? e.message
+        }`,
+      );
+      return {
+        data: [],
+        error: e.response?.data?.result ?? e.message,
+      };
+    });
+}
+
 async function getChartsCount(
   chartRepository: ChartRepository,
   owner?: string,
@@ -223,35 +255,7 @@ export class ChartsController {
   @authenticate({strategy: 'auth0-jwt', options: {scopes: ['greet']}})
   @intercept(cacheInterceptor())
   async sampleData(@param.path.string('datasetId') datasetId: string) {
-    logger.info(
-      `route </chart/sample-data/{datasetId}> Fetching sample data for dataset ${datasetId}`,
-    );
-
-    return axios
-      .get(`${DX_BACKEND_URL}/sample-data/${datasetId}`)
-      .then(res => {
-        logger.info(
-          `route </chart/sample-data/{datasetId}> Sample data fetched for dataset ${datasetId}`,
-        );
-        return {
-          count: _.get(res, 'data.result.count', []),
-          sample: _.get(res, 'data.result.sample', []),
-          dataTypes: _.get(res, 'data.result.dataTypes', []),
-          filterOptionGroups: _.get(res, 'data.result.filterOptionGroups', []),
-          stats: _.get(res, 'data.result.stats', []),
-        };
-      })
-      .catch(e => {
-        logger.error(
-          `route </chart/sample-data/{datasetId}> Error fetching sample data for dataset ${datasetId}; ${
-            e.response?.data?.result ?? e.message
-          }`,
-        );
-        return {
-          data: [],
-          error: e.response?.data?.result ?? e.message,
-        };
-      });
+    return fetchSampleData(datasetId);
   }
 
   /* get chart dataset sample data for data upload process*/
@@ -259,35 +263,7 @@ export class ChartsController {
   @response(200)
   @intercept(cacheInterceptor())
   async sampleDataConnect(@param.path.string('datasetId') datasetId: string) {
-    logger.info(
-      `route </chart/sample-data/{datasetId}> Fetching sample data for dataset ${datasetId}`,
-    );
-    return axios
-      .get(`${DX_BACKEND_URL}/sample-data/${datasetId}`)
-      .then(res => {
-        logger.info(
-          `route </chart/sample-data/{datasetId}> Sample data fetched for dataset ${datasetId}`,
-        );
-        return {
-          count: _.get(res, 'data.result.count', []),
-          sample: _.get(res, 'data.result.sample', []),
-          dataTypes: _.get(res, 'data.result.dataTypes', []),
-          filterOptionGroups: _.get(res, 'data.result.filterOptionGroups', []),
-          stats: _.get(res, 'data.result.stats', []),
-        };
-      })
-      .catch(e => {
-        console.log(e);
-        logger.error(
-          `route </chart/sample-data/{datasetId}> Error fetching sample data for dataset ${datasetId}; ${
-            e.response?.data?.result ?? e.message
-          }`,
-        );
-        return {
-          data: [],
-          error: e.response?.data?.result ?? e.message,
-        };
-      });
+    return fetchSampleData(datasetId);
   }
 
   /* get chart dataset sample data */
@@ -299,35 +275,7 @@ export class ChartsController {
     if (!dataset.public && !dataset.baseline && dataset.owner !== 'anonymous') {
       return {error: 'Unauthorized'};
     }
-    logger.info(
-      `route </chart/sample-data/{datasetId}> Fetching sample data for dataset ${datasetId}`,
-    );
-    return axios
-      .get(`${DX_BACKEND_URL}/sample-data/${datasetId}`)
-      .then(res => {
-        logger.info(
-          `route </chart/sample-data/{datasetId}> Sample data fetched for dataset ${datasetId}`,
-        );
-        return {
-          count: _.get(res, 'data.result.count', []),
-          sample: _.get(res, 'data.result.sample', []),
-          dataTypes: _.get(res, 'data.result.dataTypes', []),
-          filterOptionGroups: _.get(res, 'data.result.filterOptionGroups', []),
-          stats: _.get(res, 'data.result.stats', []),
-        };
-      })
-      .catch(e => {
-        console.log(e);
-        logger.error(
-          `route </chart/sample-data/{datasetId}> Error fetching sample data for dataset ${datasetId}; ${
-            e.response?.data?.result ?? e.message
-          }`,
-        );
-        return {
-          data: [],
-          error: e.response?.data?.result ?? e.message,
-        };
-      });
+    return fetchSampleData(datasetId);
   }
 
   /* charts count */
