@@ -20,6 +20,7 @@ import axios from 'axios';
 import _ from 'lodash';
 import {DatasetRepository} from '../repositories';
 import {getUserPlanData} from '../utils/planAccess';
+import {DX_BACKEND_URL} from '../config/services';
 
 interface UploadedFile {
   fieldname: string;
@@ -29,10 +30,6 @@ interface UploadedFile {
   size: number;
   filename: string;
 }
-
-let host = process.env.BACKEND_SUBDOMAIN ? 'dx-backend' : 'localhost';
-if (process.env.ENV_TYPE !== 'prod')
-  host = process.env.ENV_TYPE ? `dx-backend-${process.env.ENV_TYPE}` : host;
 
 /**
  * A controller to handle file uploads using multipart/form-data media type
@@ -125,38 +122,42 @@ export class FileUploadController {
       };
     }
 
-    for (const uploadedFile of files) {
-      try {
-        const response = await axios.post(
-          `http://${host}:4004/dataset-size`,
-          userDatasets.map(d => d.id),
-        );
-        if (
-          response.data.result + uploadedFile.size / (1024 * 1024) >=
-          userPlan.datasets.datasetsSize
-        ) {
-          return {
-            error: `Your dataset exceeds the total <b>${
-              userPlan.datasets.datasetsSize / 1024
-            }GB</b> limit on your ${userPlan.name} plan. Upgrade to increase.`,
-            processingMessage: `This dataset exceeds your total ${
-              userPlan.datasets.datasetsSize / 1024
-            }GB of usage`,
-            errorType: 'planError',
-          };
-        }
-      } catch (e) {
-        console.log('DX Backend upload failed', e);
-        return {error: e.response.data.result};
-      }
-      await axios
-        .post(`http://${host}:4004/upload-file/${uploadedFile.filename}`)
-        .then(_ => console.log('DX Backend upload complete'))
-        .catch(e => {
-          console.log('DX Backend upload failed', e);
-          return {error: e.response.data.result};
-        });
+    // The size (in MB) of the datasets the user already has. Each file is
+    // checked against it, and none is sent to the backend unless all fit.
+    let usedSize: number;
+    try {
+      const response = await axios.post(
+        `${DX_BACKEND_URL}/dataset-size`,
+        userDatasets.map(d => d.id),
+      );
+      usedSize = response.data.result;
+    } catch (e) {
+      console.log('DX Backend upload failed', e);
+      return {error: e.response?.data?.result ?? e.message};
     }
+    const tooLarge = files.some(
+      f => usedSize + f.size / (1024 * 1024) >= userPlan.datasets.datasetsSize,
+    );
+    if (tooLarge) {
+      return {
+        error: `Your dataset exceeds the total <b>${
+          userPlan.datasets.datasetsSize / 1024
+        }GB</b> limit on your ${userPlan.name} plan. Upgrade to increase.`,
+        processingMessage: `This dataset exceeds your total ${
+          userPlan.datasets.datasetsSize / 1024
+        }GB of usage`,
+        errorType: 'planError',
+      };
+    }
+
+    await Promise.all(
+      files.map(uploadedFile =>
+        axios
+          .post(`${DX_BACKEND_URL}/upload-file/${uploadedFile.filename}`)
+          .then(() => console.log('DX Backend upload complete'))
+          .catch(e => console.log('DX Backend upload failed', e)),
+      ),
+    );
     return {files, fields: request.body};
   }
 }
