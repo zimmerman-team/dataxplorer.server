@@ -16,7 +16,7 @@ RUN git init -q \
 # Build lib/ with rollup only (rawgraphs' own `yarn build` also copies itself
 # into sibling folders), then keep only the dependencies lib/ imports at runtime.
 RUN yarn install --frozen-lockfile --network-timeout 600000 \
- && npx rollup -c \
+ && yarn rollup -c \
  && yarn install --production --frozen-lockfile --ignore-scripts --network-timeout 600000
 
 # ---- the server -------------------------------------------------------------
