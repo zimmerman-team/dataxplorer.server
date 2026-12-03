@@ -15,7 +15,8 @@ RUN git init -q \
  && git checkout -q FETCH_HEAD
 # Build lib/ with rollup only (rawgraphs' own `yarn build` also copies itself
 # into sibling folders), then keep only the dependencies lib/ imports at runtime.
-RUN yarn install --frozen-lockfile --network-timeout 600000 \
+# No dependency's install scripts run: rollup doesn't need any.
+RUN yarn install --frozen-lockfile --ignore-scripts --network-timeout 600000 \
  && yarn rollup -c \
  && yarn install --production --frozen-lockfile --ignore-scripts --network-timeout 600000
 
@@ -23,17 +24,29 @@ RUN yarn install --frozen-lockfile --network-timeout 600000 \
 FROM node:22.23-alpine3.23
 WORKDIR /app
 
+# No install scripts here either. The only ones are msgpackr-extract's, which
+# picks a prebuilt binary that is already installed, and scarf's analytics.
 COPY package.json yarn.lock ./
-RUN yarn install --frozen-lockfile --network-timeout 600000
+RUN yarn install --frozen-lockfile --ignore-scripts --network-timeout 600000
 
-COPY . .
+# Only what the server builds and serves, so nothing else in this folder (keys,
+# .env files, local data) can end up in the image.
+COPY tsconfig.json ./
+COPY src ./src
+COPY public ./public
 RUN yarn build
 
 # src/utils/renderChart.ts imports ../../rawgraphs-charts/lib, next to src/ and dist/.
 COPY --from=charts /charts/package.json rawgraphs-charts/package.json
 COPY --from=charts /charts/lib rawgraphs-charts/lib
 COPY --from=charts /charts/node_modules rawgraphs-charts/node_modules
-RUN mkdir -p logging
+
+# The server runs as the image's node user, which owns only the folders it
+# writes to: its logs, and the backend's staging folder that uploads land in.
+# infra.dx mounts a volume on each, and gives them to node before it starts.
+RUN mkdir -p logging dx.backend/staging \
+ && chown node:node logging dx.backend/staging
+USER node
 
 ENV NODE_ENV=production
 EXPOSE 4200
