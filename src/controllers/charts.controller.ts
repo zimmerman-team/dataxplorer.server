@@ -36,7 +36,7 @@ import {addOwnerNameToAssets, handleDeleteCache} from '../utils/redis';
 import {renderChartData} from '../utils/renderChart';
 
 /* A dataset's sample data, from dx.backend. The sample-data routes all return this. */
-async function fetchSampleData(datasetId: string) {
+function fetchSampleData(datasetId: string) {
   logger.info(
     `route </chart/sample-data/{datasetId}> Fetching sample data for dataset ${datasetId}`,
   );
