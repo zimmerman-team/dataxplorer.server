@@ -1,0 +1,39 @@
+name: Security
+
+# Fails when a lock file has a known high or critical vulnerability that has a
+# fix and isn't listed in .trivyignore.yaml. It runs on every pull request, on
+# pushes to develop, and every Monday, since new advisories come out for
+# dependencies that haven't changed. `make audit` runs the same scan locally.
+
+on:
+  pull_request:
+  push:
+    branches: [develop]
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  trivy:
+    name: Trivy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Pinned to a commit, never a tag: in March 2026 this action's tags were
+      # pointed at code that stole CI secrets.
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.77.0
+          scan-type: fs
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          trivyignores: .trivyignore.yaml
+          # Built here by `make charts`; not part of the repo.
+          skip-dirs: rawgraphs-charts
+          exit-code: "1"

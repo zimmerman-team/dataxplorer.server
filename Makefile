@@ -10,8 +10,13 @@ RAWGRAPHS_REPO := https://github.com/zimmerman-team/rawgraphs-charts.git
 RAWGRAPHS_REF := $(shell sed -n 's/^ARG RAWGRAPHS_REF=//p' Dockerfile)
 RAWGRAPHS_DIR ?=
 
+# `make audit` runs the scan that .github/workflows/security.yaml runs: with
+# trivy if it's installed, otherwise with Trivy's image, pinned by digest.
+TRIVY_IMAGE := ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+TRIVY := $(or $(shell command -v trivy),docker run --rm -v "$(CURDIR):/src:ro" -w /src -v trivy-cache:/root/.cache/trivy $(TRIVY_IMAGE))
+
 .DEFAULT_GOAL := help
-.PHONY: help setup charts dev build logs migrate lint node-version
+.PHONY: help setup charts dev build logs migrate lint audit node-version
 
 help: ## List the commands
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-10s %s\n", $$1, $$2}'
@@ -53,6 +58,9 @@ migrate: ## Update the database schema (ARGS=--rebuild drops and recreates it)
 
 lint: ## Check code style
 	yarn lint
+
+audit: ## Check the lock files for known high and critical vulnerabilities, as CI does
+	$(TRIVY) fs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --ignorefile .trivyignore.yaml --skip-dirs rawgraphs-charts --exit-code 1 .
 
 node-version:
 	@want="$$(cut -d. -f1 .nvmrc)"; have="$$(node --version 2>/dev/null | sed 's/^v//; s/\..*//')"; \
