@@ -25,6 +25,7 @@ import axios from 'axios';
 import fs from 'fs-extra';
 import _ from 'lodash';
 import {winstonLogger as logger} from '../config/logger/winston-logger';
+import {AIAPI_URL, DX_BACKEND_URL} from '../config/services';
 import {cacheInterceptor} from '../interceptors/cache.interceptor';
 import {Chart} from '../models';
 import {ChartRepository, DatasetRepository} from '../repositories';
@@ -34,9 +35,37 @@ import {getUserPlanData} from '../utils/planAccess';
 import {addOwnerNameToAssets, handleDeleteCache} from '../utils/redis';
 import {renderChartData} from '../utils/renderChart';
 
-let host = process.env.BACKEND_SUBDOMAIN ? 'dx-backend' : 'localhost';
-if (process.env.ENV_TYPE !== 'prod')
-  host = process.env.ENV_TYPE ? `dx-backend-${process.env.ENV_TYPE}` : host;
+/* A dataset's sample data, from dx.backend. The sample-data routes all return this. */
+function fetchSampleData(datasetId: string) {
+  logger.info(
+    `route </chart/sample-data/{datasetId}> Fetching sample data for dataset ${datasetId}`,
+  );
+  return axios
+    .get(`${DX_BACKEND_URL}/sample-data/${datasetId}`)
+    .then(res => {
+      logger.info(
+        `route </chart/sample-data/{datasetId}> Sample data fetched for dataset ${datasetId}`,
+      );
+      return {
+        count: _.get(res, 'data.result.count', []),
+        sample: _.get(res, 'data.result.sample', []),
+        dataTypes: _.get(res, 'data.result.dataTypes', []),
+        filterOptionGroups: _.get(res, 'data.result.filterOptionGroups', []),
+        stats: _.get(res, 'data.result.stats', []),
+      };
+    })
+    .catch(e => {
+      logger.error(
+        `route </chart/sample-data/{datasetId}> Error fetching sample data for dataset ${datasetId}; ${
+          e.response?.data?.result ?? e.message
+        }`,
+      );
+      return {
+        data: [],
+        error: e.response?.data?.result ?? e.message,
+      };
+    });
+}
 
 async function getChartsCount(
   chartRepository: ChartRepository,
@@ -226,36 +255,7 @@ export class ChartsController {
   @authenticate({strategy: 'auth0-jwt', options: {scopes: ['greet']}})
   @intercept(cacheInterceptor())
   async sampleData(@param.path.string('datasetId') datasetId: string) {
-    let host = process.env.BACKEND_SUBDOMAIN ? 'dx-backend' : 'localhost';
-    if (process.env.ENV_TYPE !== 'prod')
-      host = process.env.ENV_TYPE ? `dx-backend-${process.env.ENV_TYPE}` : host;
-    logger.info(
-      `route </chart/sample-data/{datasetId}> Fetching sample data for dataset ${datasetId}`,
-    );
-
-    return axios
-      .get(`http://${host}:4004/sample-data/${datasetId}`)
-      .then(res => {
-        logger.info(
-          `route </chart/sample-data/{datasetId}> Sample data fetched for dataset ${datasetId}`,
-        );
-        return {
-          count: _.get(res, 'data.result.count', []),
-          sample: _.get(res, 'data.result.sample', []),
-          dataTypes: _.get(res, 'data.result.dataTypes', []),
-          filterOptionGroups: _.get(res, 'data.result.filterOptionGroups', []),
-          stats: _.get(res, 'data.result.stats', []),
-        };
-      })
-      .catch(e => {
-        logger.error(
-          `route </chart/sample-data/{datasetId}> Error fetching sample data for dataset ${datasetId}; ${e.response.data.result}`,
-        );
-        return {
-          data: [],
-          error: e.response.data.result,
-        };
-      });
+    return fetchSampleData(datasetId);
   }
 
   /* get chart dataset sample data for data upload process*/
@@ -263,36 +263,7 @@ export class ChartsController {
   @response(200)
   @intercept(cacheInterceptor())
   async sampleDataConnect(@param.path.string('datasetId') datasetId: string) {
-    let host = process.env.BACKEND_SUBDOMAIN ? 'dx-backend' : 'localhost';
-    if (process.env.ENV_TYPE !== 'prod')
-      host = process.env.ENV_TYPE ? `dx-backend-${process.env.ENV_TYPE}` : host;
-    logger.info(
-      `route </chart/sample-data/{datasetId}> Fetching sample data for dataset ${datasetId}`,
-    );
-    return axios
-      .get(`http://${host}:4004/sample-data/${datasetId}`)
-      .then(res => {
-        logger.info(
-          `route </chart/sample-data/{datasetId}> Sample data fetched for dataset ${datasetId}`,
-        );
-        return {
-          count: _.get(res, 'data.result.count', []),
-          sample: _.get(res, 'data.result.sample', []),
-          dataTypes: _.get(res, 'data.result.dataTypes', []),
-          filterOptionGroups: _.get(res, 'data.result.filterOptionGroups', []),
-          stats: _.get(res, 'data.result.stats', []),
-        };
-      })
-      .catch(e => {
-        console.log(e);
-        logger.error(
-          `route </chart/sample-data/{datasetId}> Error fetching sample data for dataset ${datasetId}; ${e.response.data.result}`,
-        );
-        return {
-          data: [],
-          error: e.response.data.result,
-        };
-      });
+    return fetchSampleData(datasetId);
   }
 
   /* get chart dataset sample data */
@@ -304,36 +275,7 @@ export class ChartsController {
     if (!dataset.public && !dataset.baseline && dataset.owner !== 'anonymous') {
       return {error: 'Unauthorized'};
     }
-    let host = process.env.BACKEND_SUBDOMAIN ? 'dx-backend' : 'localhost';
-    if (process.env.ENV_TYPE !== 'prod')
-      host = process.env.ENV_TYPE ? `dx-backend-${process.env.ENV_TYPE}` : host;
-    logger.info(
-      `route </chart/sample-data/{datasetId}> Fetching sample data for dataset ${datasetId}`,
-    );
-    return axios
-      .get(`http://${host}:4004/sample-data/${datasetId}`)
-      .then(res => {
-        logger.info(
-          `route </chart/sample-data/{datasetId}> Sample data fetched for dataset ${datasetId}`,
-        );
-        return {
-          count: _.get(res, 'data.result.count', []),
-          sample: _.get(res, 'data.result.sample', []),
-          dataTypes: _.get(res, 'data.result.dataTypes', []),
-          filterOptionGroups: _.get(res, 'data.result.filterOptionGroups', []),
-          stats: _.get(res, 'data.result.stats', []),
-        };
-      })
-      .catch(e => {
-        console.log(e);
-        logger.error(
-          `route </chart/sample-data/{datasetId}> Error fetching sample data for dataset ${datasetId}; ${e.response.data.result}`,
-        );
-        return {
-          data: [],
-          error: e.response.data.result,
-        };
-      });
+    return fetchSampleData(datasetId);
   }
 
   /* charts count */
@@ -451,15 +393,12 @@ export class ChartsController {
   @authenticate({strategy: 'auth0-jwt', options: {scopes: ['greet']}})
   @intercept(cacheInterceptor())
   async getChartTypes(@param.query.string('id') id: string) {
-    let host = process.env.AIAPI_SUBDOMAIN ? 'ai-api' : 'localhost';
-    if (process.env.ENV_TYPE !== 'prod')
-      host = process.env.ENV_TYPE ? `ai-api-${process.env.ENV_TYPE}` : host;
     logger.info(
       `route</chart-types/ai-suggestions> Fetching AI suggestions for chart type`,
     );
     try {
       const response = await axios.get(
-        `http://${host}:5000/chart-suggest/ai-report-builder-from-existing?id=${id}`,
+        `${AIAPI_URL}/chart-suggest/ai-report-builder-from-existing?id=${id}`,
         {
           headers: {
             Authorization: 'ZIMMERMAN',

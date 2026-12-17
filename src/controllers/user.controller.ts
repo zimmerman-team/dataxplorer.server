@@ -17,7 +17,8 @@ import {ObjectId} from 'bson';
 import _ from 'lodash';
 import {UserProfile} from '../authentication-strategies/user-profile';
 import {winstonLogger as logger} from '../config/logger/winston-logger';
-import {Story} from '../models';
+import {DX_BACKEND_URL} from '../config/services';
+import {Dataset, Story} from '../models';
 import {
   ChartRepository,
   DatasetRepository,
@@ -31,10 +32,6 @@ import {
 import {getUserPlanData} from '../utils/planAccess';
 import {handleDeleteCache} from '../utils/redis';
 
-let host = process.env.BACKEND_SUBDOMAIN ? 'dx-backend' : 'localhost';
-if (process.env.ENV_TYPE !== 'prod')
-  host = process.env.ENV_TYPE ? `dx-backend-${process.env.ENV_TYPE}` : host;
-
 export class UserController {
   constructor(@inject(RestBindings.Http.REQUEST) private req: Request) {}
 
@@ -47,6 +44,42 @@ export class UserController {
   @repository(StoryRepository)
   public storyRepository: StoryRepository;
 
+  /* Copies the datasets for `owner`, and has dx.backend copy their files. Returns old and new ids. */
+  private async duplicateDatasets(
+    datasets: Dataset[],
+    owner: string,
+  ): Promise<{ds_name: string; new_ds_name: string}[]> {
+    const datasetsIds = await Promise.all(
+      datasets.map(async dataset => {
+        const newDataset = await this.datasetRepository.create({
+          name: `${dataset.name}`,
+          public: false,
+          baseline: false,
+          category: dataset.category,
+          description: dataset.description,
+          source: dataset.source,
+          sourceUrl: dataset.sourceUrl,
+          owner,
+        });
+        return {ds_name: dataset.id ?? '', new_ds_name: newDataset.id ?? ''};
+      }),
+    );
+    await axios
+      .post(`${DX_BACKEND_URL}/duplicate-datasets`, datasetsIds)
+      .then(() => {
+        logger.info(
+          `route <users/duplicate-assets> -  DX Backend duplication complete`,
+        );
+      })
+      .catch(e => {
+        logger.error(
+          `route <users/duplicate-assets> -  DX Backend duplication failed`,
+          e.response?.data?.result ?? e.message,
+        );
+      });
+    return datasetsIds;
+  }
+
   @post('/users/duplicate-assets')
   @response(200)
   @authenticate({strategy: 'auth0-jwt', options: {scopes: ['greet']}})
@@ -57,7 +90,6 @@ export class UserController {
     const loginsCount = _.get(userProfile, 'logins_count', 0);
     // To know if the user is logging in for the first time
     if (loginsCount === 1) {
-      const datasetsIds: {ds_name: string; new_ds_name: string}[] = [];
       const chartsIds: {chart_id: string; new_chart_id: string}[] = [];
 
       const datasets = await this.datasetRepository.find({
@@ -87,42 +119,10 @@ export class UserController {
         userDatasetCount.count === 0
       ) {
         // Duplicate Datasets
-        await Promise.all(
-          datasets.map(async dataset => {
-            const newDataset = await this.datasetRepository.create({
-              name: `${dataset.name}`,
-              public: false,
-              baseline: false,
-              category: dataset.category,
-              description: dataset.description,
-              source: dataset.source,
-              sourceUrl: dataset.sourceUrl,
-              owner: _.get(this.req, 'user.sub', 'anonymous'),
-            });
-
-            datasetsIds.push({
-              ds_name: dataset.id ?? '',
-              new_ds_name: newDataset.id ?? '',
-            });
-          }),
+        const datasetsIds = await this.duplicateDatasets(
+          datasets,
+          _.get(this.req, 'user.sub', 'anonymous'),
         );
-
-        await axios
-          .post(`http://${host}:4004/duplicate-datasets`, datasetsIds)
-          .then(_ => {
-            logger.info(
-              `route <users/duplicate-assets> -  DX Backend duplication complete`,
-            );
-            console.log('DX Backend duplication complete');
-          })
-          .catch(e => {
-            console.log('DX Backend duplication failed', e);
-            logger.error(
-              `route <users/duplicate-assets> -  DX Backend duplication failed`,
-              e.response.data.result,
-            );
-            return {error: e.response.data.result};
-          });
 
         // Duplicate  Charts
         await Promise.all(
@@ -217,7 +217,7 @@ export class UserController {
         ).map(d => d.id);
 
         await axios
-          .post(`http://${host}:4004/delete-datasets`, datasetIds)
+          .post(`${DX_BACKEND_URL}/delete-datasets`, datasetIds)
           .then(_ => {
             logger.info(
               `route <users/delete-account> -  DX Backend deletion complete`,
@@ -228,9 +228,9 @@ export class UserController {
             console.log('DX Backend deletion failed', e);
             logger.error(
               `route <users/delete-account> -  DX Backend deletion failed`,
-              e.response.data.result,
+              e.response?.data?.result ?? e.message,
             );
-            return {error: e.response.data.result};
+            return {error: e.response?.data?.result ?? e.message};
           });
 
         await this.datasetRepository.deleteAll({owner: userId});
@@ -395,48 +395,13 @@ export class UserController {
       where: {id: {inq: chartsInStory.map(c => c.datasetId)}},
     });
 
-    const datasetsIds: {ds_name: string; new_ds_name: string}[] = [];
     const chartsIds: {chart_id: string; new_chart_id: string}[] = [];
 
     // Duplicate Datasets
-    await Promise.all(
-      datasetsInStory.map(async dataset => {
-        if (dataset.owner === userId) {
-          return;
-        }
-        const newDataset = await this.datasetRepository.create({
-          name: `${dataset.name}`,
-          public: false,
-          baseline: false,
-          category: dataset.category,
-          description: dataset.description,
-          source: dataset.source,
-          sourceUrl: dataset.sourceUrl,
-          owner: userId,
-        });
-
-        datasetsIds.push({
-          ds_name: dataset.id ?? '',
-          new_ds_name: newDataset.id ?? '',
-        });
-      }),
+    const datasetsIds = await this.duplicateDatasets(
+      datasetsInStory.filter(dataset => dataset.owner !== userId),
+      userId,
     );
-    await axios
-      .post(`http://${host}:4004/duplicate-datasets`, datasetsIds)
-      .then(_ => {
-        logger.info(
-          `route <users/duplicate-assets> -  DX Backend duplication complete`,
-        );
-        console.log('DX Backend duplication complete');
-      })
-      .catch(e => {
-        console.log('DX Backend duplication failed', e);
-        logger.error(
-          `route <users/duplicate-assets> -  DX Backend duplication failed`,
-          e.response.data.result,
-        );
-        return {error: e.response.data.result};
-      });
 
     // Duplicate Charts
     await Promise.all(
